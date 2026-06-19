@@ -1,4 +1,9 @@
-"""AST-based code chunking — splits Python files by functions and classes."""
+"""AST-based code chunking — splits Python files by functions and classes.
+
+Supported languages:
+  - Python: Full AST parsing (functions, classes, module docstrings)
+  - Other languages: Fallback to line-based chunking with configurable max size
+"""
 
 import ast
 from pathlib import Path
