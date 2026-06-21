@@ -52,6 +52,16 @@ graph LR
 
 ---
 
+## How It Works
+
+1. **Ingest** — Clone repos, parse Python files via AST into semantic chunks (functions, classes, docstrings). Markdown docs split by headings. Incident reports parsed as structured postmortems.
+2. **Embed** — Each chunk embedded with `all-MiniLM-L6-v2` (384-dim) and stored in one of three ChromaDB collections: `code_chunks`, `doc_chunks`, `incident_chunks`.
+3. **Route** — When you ask a question, the query router scores it against keyword patterns to decide which collection(s) to search.
+4. **Retrieve** — Cosine similarity search returns the top-K most relevant chunks with metadata (file path, line numbers, repo name).
+5. **Generate** — Retrieved chunks are fed as context to the LLM (Ollama or HuggingFace) with task-specific prompts (QA, explain, onboard, incident analysis).
+
+---
+
 ## Quick Start (Full Setup Guide)
 
 ### Prerequisites
