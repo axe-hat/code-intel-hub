@@ -26,7 +26,10 @@ def route_query(query: str) -> list[str]:
     Returns a list of collection names sorted by relevance.
     If no strong signal, returns all collections.
     """
-    query_lower = query.lower()
+    if not query or not query.strip():
+        return ["code", "docs", "incidents"]
+
+    query_lower = query.strip().lower()
     scores = {}
 
     for category, keywords in QUERY_PATTERNS.items():
