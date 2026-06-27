@@ -1,10 +1,16 @@
-"""LLM abstraction — supports Ollama (local) and HuggingFace Inference API."""
+"""LLM abstraction — supports Ollama (local) and HuggingFace Inference API.
+
+Usage:
+    from src.generation.llm import call_llm
+    response = call_llm("Explain this function", max_tokens=1024)
+"""
 
 import requests
 from src.config import LLM_BACKEND, LLM_MODEL, OLLAMA_URL, HF_MODEL, HF_API_TOKEN
 
 
 def call_llm(prompt: str, max_tokens: int = 2048, temperature: float = 0.3) -> str:
+    """Send a prompt to the configured LLM backend and return the response text."""
     if LLM_BACKEND == "ollama":
         return _call_ollama(prompt, max_tokens, temperature)
     elif LLM_BACKEND == "hf":
