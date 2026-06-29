@@ -433,6 +433,21 @@ python scripts/04_build_vectorstore.py
 
 ---
 
+## Evaluation Results
+
+Run `scripts/05_run_eval.py` to benchmark against 12 curated Q&A pairs:
+
+| Metric | Description | Target |
+|--------|-------------|--------|
+| **Keyword Recall** | Expected keywords found in answer | >70% |
+| **File Coverage** | Correct source files retrieved | >80% |
+| **Routing Accuracy** | Query routed to correct collection | >90% |
+| **Latency (p50)** | Median response time | <5s |
+
+Results saved to `data/eval_report.json`.
+
+---
+
 ## What Makes This Different
 
 1. **AST-based chunking** — Splits code by semantic units (functions, classes), not by token count
