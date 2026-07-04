@@ -1,0 +1,61 @@
+[
+  {
+    "text": "def create_app(config=None):\n    \"\"\"Create and configure the Flask application.\"\"\"\n    app = Flask(__name__)\n    if config:\n        app.config.from_mapping(config)\n    return app",
+    "metadata": {
+      "repo": "flask",
+      "file_path": "src/flask/app.py",
+      "language": "python",
+      "type": "function",
+      "name": "create_app",
+      "line_start": 42,
+      "line_end": 48,
+      "chunk_id": "flask__src_flask_app_py__create_app"
+    }
+  },
+  {
+    "text": "class Blueprint:\n    \"\"\"A blueprint for organizing routes and handlers.\"\"\"\n    def __init__(self, name, import_name):\n        self.name = name\n        self.import_name = import_name\n        self.deferred_functions = []\n\n    def route(self, rule, **options):\n        def decorator(f):\n            self.deferred_functions.append((rule, f, options))\n            return f\n        return decorator",
+    "metadata": {
+      "repo": "flask",
+      "file_path": "src/flask/blueprints.py",
+      "language": "python",
+      "type": "class",
+      "name": "Blueprint",
+      "line_start": 15,
+      "line_end": 30,
+      "chunk_id": "flask__src_flask_blueprints_py__Blueprint"
+    }
+  },
+  {
+    "text": "## Installation\n\nInstall Flask using pip:\n\n```\npip install Flask\n```\n\nFlask requires Python 3.8 or newer. We recommend using a virtual environment.",
+    "metadata": {
+      "repo": "flask",
+      "source": "README.md",
+      "type": "doc_section",
+      "name": "Installation",
+      "chunk_id": "flask__README_md__sec_1"
+    }
+  },
+  {
+    "text": "# Incident: Payment Service Timeout (2026-03-15)\n\n**Severity:** P1\n**Duration:** 45 minutes\n**Impact:** 12% of checkout requests failed\n**Root Cause:** Database connection pool exhausted due to a missing index on orders.user_id\n**Resolution:** Added composite index, increased pool size from 10 to 25",
+    "metadata": {
+      "type": "incident",
+      "name": "Payment Service Timeout (2026-03-15)",
+      "severity": "P1",
+      "date": "2026-03-15",
+      "chunk_id": "incident__001_payment_timeout"
+    }
+  },
+  {
+    "text": "class Depends:\n    \"\"\"Dependency injection container for FastAPI.\"\"\"\n    def __init__(self, dependency):\n        self.dependency = dependency\n\n    def __call__(self):\n        return self.dependency()",
+    "metadata": {
+      "repo": "fastapi",
+      "file_path": "fastapi/dependencies/utils.py",
+      "language": "python",
+      "type": "class",
+      "name": "Depends",
+      "line_start": 5,
+      "line_end": 12,
+      "chunk_id": "fastapi__fastapi_dependencies_utils_py__Depends"
+    }
+  }
+]
