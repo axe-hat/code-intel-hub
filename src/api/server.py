@@ -30,13 +30,15 @@ class ExplainRequest(BaseModel):
 
 
 @app.get("/api/health")
-async def health():
+async def health() -> dict:
+    """Check service health and return collection statistics."""
     stats = collection_stats()
     return {"status": "healthy", **stats}
 
 
 @app.get("/api/repos")
-async def list_repos():
+async def list_repos() -> dict:
+    """List all ingested repositories."""
     repos = get_available_repos()
     return {"repos": repos, "count": len(repos)}
 
