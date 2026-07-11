@@ -448,6 +448,19 @@ Results saved to `data/eval_report.json`.
 
 ---
 
+## Quick Demo (No Setup)
+
+Want to try it without cloning repos or running Ollama? The project includes sample data:
+
+```bash
+# Run with sample data only — no git clone, no LLM needed
+python scripts/06_demo.py --sample
+```
+
+This loads pre-built chunks from `data/sample/` and runs retrieval-only queries (no generation). Great for testing the chunking and routing logic.
+
+---
+
 ## What Makes This Different
 
 1. **AST-based chunking** — Splits code by semantic units (functions, classes), not by token count
