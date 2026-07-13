@@ -1,5 +1,7 @@
 # CodeIntelHub
 
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 36 passed](https://img.shields.io/badge/tests-36%20passed-brightgreen)
+
 **Ask your codebase anything — RAG-powered engineering intelligence.**
 
 An open-source platform that ingests GitHub repositories, documentation, and incident reports into a vector store, then provides source-cited code Q&A, automated code explanations, onboarding guide generation, and incident pattern analysis — all through natural language.
