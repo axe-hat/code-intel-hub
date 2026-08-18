@@ -1,6 +1,7 @@
 """Tests for query routing and retrieval."""
 
 from src.retrieval.query_router import route_query, get_query_category
+from src.retrieval.retriever import filter_by_score
 
 
 def test_route_code_query():
@@ -28,3 +29,18 @@ def test_get_query_category():
     assert get_query_category("where is the main function defined?") == "code"
     assert get_query_category("how to install") == "docs"
     assert get_query_category("what was the root cause of the crash?") == "incidents"
+
+
+def test_filter_by_score_drops_low_relevance():
+    chunks = [
+        {"text": "a", "score": 0.9},
+        {"text": "b", "score": 0.4},
+        {"text": "c", "score": 0.75},
+    ]
+    kept = filter_by_score(chunks, 0.7)
+    assert [c["text"] for c in kept] == ["a", "c"]
+
+
+def test_filter_by_score_zero_is_noop():
+    chunks = [{"text": "a", "score": 0.1}, {"text": "b", "score": 0.0}]
+    assert filter_by_score(chunks, 0.0) == chunks

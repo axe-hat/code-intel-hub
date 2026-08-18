@@ -1,6 +1,6 @@
 # CodeIntelHub
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 36 passed](https://img.shields.io/badge/tests-36%20passed-brightgreen)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 41 passed](https://img.shields.io/badge/tests-41%20passed-brightgreen)
 
 **Ask your codebase anything — RAG-powered engineering intelligence.**
 
@@ -276,15 +276,15 @@ docker-compose up --build
 PYTHONPATH=. pytest tests/ -v
 ```
 
-**Test suite (30 tests):**
+**Test suite (41 tests):**
 | File | Tests | Coverage |
 |------|-------|----------|
 | `test_code_chunker.py` | 8 | AST parsing, function/class extraction, fallbacks |
 | `test_doc_chunker.py` | 4 | Markdown splitting, metadata, content preservation |
 | `test_incidents.py` | 6 | Incident parsing, field extraction, directory loading |
 | `test_metadata.py` | 5 | Language detection, file classification, imports |
-| `test_retrieval.py` | 5 | Query routing, category detection |
-| `test_generation.py` | 4 | Context formatting, prompt construction |
+| `test_retrieval.py` | 7 | Query routing, category detection, score filtering |
+| `test_generation.py` | 7 | Context formatting, prompts, LLM retry/error handling |
 | `test_api.py` | 4 | FastAPI endpoints |
 
 ---
@@ -351,7 +351,7 @@ code-intel-hub/
 │   ├── repos/                       # Cloned repos (gitignored)
 │   ├── docs/                        # Ingested docs (gitignored)
 │   └── vectorstore/                 # ChromaDB store (gitignored)
-├── tests/                           # 30 tests across 7 modules
+├── tests/                           # 41 tests across 7 modules
 ├── docker/                          # Dockerfile + docker-compose
 ├── docs/
 │   └── architecture.md              # Architecture details + mermaid diagrams
@@ -401,6 +401,9 @@ code-intel-hub/
 | `HF_API_TOKEN` | _(empty)_ | HuggingFace API token |
 | `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence-transformers model |
 | `CHROMA_PATH` | `./data/vectorstore` | ChromaDB storage path |
+| `LLM_TIMEOUT` | `120` | LLM request timeout (seconds) |
+| `LLM_MAX_RETRIES` | `2` | Retries on transient LLM network errors |
+| `MIN_RELEVANCE_SCORE` | `0.0` | Drop retrieved chunks below this score (0.0 = keep all) |
 
 **Hard-coded params** (in `src/config.py`):
 - `TOP_K = 10` — Chunks per query

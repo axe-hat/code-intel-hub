@@ -1,7 +1,55 @@
 """Tests for generation modules (prompt construction, not LLM calls)."""
 
+import pytest
+import requests
+
+from src.generation import llm as llm_module
+from src.generation.llm import call_llm, LLMError
 from src.generation.qa_chain import _format_context
 from src.generation.incident_analyzer import _format_incidents
+
+
+class _FakeResponse:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._payload
+
+
+def test_call_llm_retries_then_succeeds(monkeypatch):
+    monkeypatch.setattr(llm_module.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def flaky_post(*_args, **_kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise requests.exceptions.ConnectionError("connection refused")
+        return _FakeResponse({"response": "hello world"})
+
+    monkeypatch.setattr(llm_module.requests, "post", flaky_post)
+    assert call_llm("hi") == "hello world"
+    assert calls["n"] == 2
+
+
+def test_call_llm_raises_llmerror_after_retries(monkeypatch):
+    monkeypatch.setattr(llm_module.time, "sleep", lambda _s: None)
+
+    def always_fail(*_args, **_kwargs):
+        raise requests.exceptions.ConnectionError("connection refused")
+
+    monkeypatch.setattr(llm_module.requests, "post", always_fail)
+    with pytest.raises(LLMError):
+        call_llm("hi")
+
+
+def test_call_llm_unknown_backend(monkeypatch):
+    monkeypatch.setattr(llm_module, "LLM_BACKEND", "bogus")
+    with pytest.raises(ValueError):
+        call_llm("hi")
 
 
 def test_format_context_with_file_paths():

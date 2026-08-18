@@ -19,6 +19,8 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemma2:9b")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 HF_MODEL = os.getenv("HF_MODEL", "mistralai/Mistral-7B-Instruct-v0.3")
 HF_API_TOKEN = os.getenv("HF_API_TOKEN", "")
+LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
+LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
 
 # Embedding
 EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
@@ -27,6 +29,7 @@ EMBEDDING_MODEL = os.getenv("EMBEDDING_MODEL", "all-MiniLM-L6-v2")
 TOP_K = 10
 CHUNK_SIZE = 1500
 CHUNK_OVERLAP = 150
+MIN_RELEVANCE_SCORE = float(os.getenv("MIN_RELEVANCE_SCORE", "0.0"))
 
 # Repos to ingest
 DEFAULT_REPOS = [
