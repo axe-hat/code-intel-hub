@@ -28,12 +28,14 @@ if __name__ == "__main__":
         print(f"  keyword_recall={result['keyword_recall']:.2f}  "
               f"file_coverage={result['file_coverage']:.2f}  "
               f"routing={'OK' if result['routing_correct'] else 'MISS'}  "
+              f"diversity={result['diversity']:.2f}  "
               f"latency={result['latency_ms']:.0f}ms")
 
     # Summary
     avg_recall = sum(r["keyword_recall"] for r in results) / len(results)
     avg_coverage = sum(r["file_coverage"] for r in results) / len(results)
     routing_acc = sum(1 for r in results if r["routing_correct"]) / len(results)
+    avg_diversity = sum(r["diversity"] for r in results) / len(results)
     avg_latency = sum(r["latency_ms"] for r in results) / len(results)
 
     report = {
@@ -41,6 +43,7 @@ if __name__ == "__main__":
         "avg_keyword_recall": round(avg_recall, 3),
         "avg_file_coverage": round(avg_coverage, 3),
         "routing_accuracy": round(routing_acc, 3),
+        "avg_retrieval_diversity": round(avg_diversity, 3),
         "avg_latency_ms": round(avg_latency, 1),
         "details": results,
     }
@@ -53,5 +56,6 @@ if __name__ == "__main__":
     print(f"Keyword Recall:    {avg_recall:.1%}")
     print(f"File Coverage:     {avg_coverage:.1%}")
     print(f"Routing Accuracy:  {routing_acc:.1%}")
+    print(f"Retrieval Diversity: {avg_diversity:.2f}")
     print(f"Avg Latency:       {avg_latency:.0f}ms")
     print(f"\nReport saved to {out_path}")

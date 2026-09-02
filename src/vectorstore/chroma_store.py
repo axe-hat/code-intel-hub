@@ -30,6 +30,12 @@ def add_documents(collection_name: str, chunks: list[dict], batch_size: int = 10
     """Add chunks to a collection in batches."""
     collection = get_collection(collection_name)
 
+    # chunk_id is repo__file__name, which collides when a file defines two
+    # objects with the same name (e.g. overloaded `openapi`/`decorator`). Chroma
+    # rejects duplicate IDs, and hybrid retrieval keys fusion on chunk_id, so
+    # both must be unique. Suffix repeats within this call to guarantee it.
+    seen: dict[str, int] = {}
+
     for i in range(0, len(chunks), batch_size):
         batch = chunks[i:i + batch_size]
 
@@ -37,8 +43,13 @@ def add_documents(collection_name: str, chunks: list[dict], batch_size: int = 10
         documents = []
         metadatas = []
 
-        for chunk in batch:
-            chunk_id = chunk.get("metadata", {}).get("chunk_id", f"chunk_{i}")
+        for j, chunk in enumerate(batch):
+            chunk_id = chunk.get("metadata", {}).get("chunk_id", f"chunk_{i + j}")
+            if chunk_id in seen:
+                seen[chunk_id] += 1
+                chunk_id = f"{chunk_id}__{seen[chunk_id]}"
+            else:
+                seen[chunk_id] = 0
             ids.append(chunk_id)
             documents.append(chunk["text"])
 
@@ -49,6 +60,7 @@ def add_documents(collection_name: str, chunks: list[dict], batch_size: int = 10
                     meta[k] = v
                 elif isinstance(v, list):
                     meta[k] = ", ".join(str(x) for x in v)
+            meta["chunk_id"] = chunk_id  # keep metadata in sync with the unique id
             metadatas.append(meta)
 
         collection.add(ids=ids, documents=documents, metadatas=metadatas)

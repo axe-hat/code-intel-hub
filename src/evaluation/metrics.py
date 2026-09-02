@@ -1,8 +1,11 @@
 """Evaluation metrics for retrieval quality and answer correctness."""
 
+import re
 import time
 from src.retrieval.retriever import retrieve
 from src.retrieval.query_router import get_query_category
+
+_WORD = re.compile(r"[a-z0-9_]+")
 
 
 def keyword_recall(answer: str, expected_keywords: list[str]) -> float:
@@ -49,6 +52,27 @@ def retrieval_confidence(chunks: list[dict]) -> float:
     return sum(scores) / len(scores)
 
 
+def retrieval_diversity(chunks: list[dict]) -> float:
+    """How non-redundant is the returned chunk set? (0 = all duplicates, 1 = all distinct)
+
+    Computed as 1 - mean pairwise token-set Jaccard similarity across the
+    chunks. This is the metric MMR is designed to lift: overlapping chunks and
+    the same symbol recurring across files drag it down, so it surfaces whether
+    diversity selection is actually widening the evidence the LLM sees.
+    """
+    if len(chunks) < 2:
+        return 1.0
+    toks = [set(_WORD.findall(c.get("text", "").lower())) for c in chunks]
+    sims, pairs = 0.0, 0
+    for i in range(len(toks)):
+        for j in range(i + 1, len(toks)):
+            a, b = toks[i], toks[j]
+            union = a | b
+            sims += (len(a & b) / len(union)) if union else 0.0
+            pairs += 1
+    return round(1.0 - sims / pairs, 3) if pairs else 1.0
+
+
 def evaluate_question(question: str, expected_keywords: list[str],
                       expected_files: list[str], expected_category: str,
                       repo: str = None) -> dict:
@@ -66,6 +90,7 @@ def evaluate_question(question: str, expected_keywords: list[str],
         "file_coverage": round(file_coverage(chunks, expected_files), 3),
         "routing_correct": routing_accuracy(question, expected_category),
         "confidence": round(retrieval_confidence(chunks), 3),
+        "diversity": retrieval_diversity(chunks),
         "chunks_retrieved": len(chunks),
         "latency_ms": round(latency * 1000, 1),
     }

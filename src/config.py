@@ -31,6 +31,31 @@ CHUNK_SIZE = 1500
 CHUNK_OVERLAP = 150
 MIN_RELEVANCE_SCORE = float(os.getenv("MIN_RELEVANCE_SCORE", "0.0"))
 
+
+def _flag(name: str, default: str) -> bool:
+    return os.getenv(name, default).strip().lower() in ("1", "true", "yes", "on")
+
+
+# Hybrid retrieval (BM25 sparse + dense vector, fused per collection with RRF).
+# Lexical matching is especially valuable over code/docs/incidents where exact
+# identifiers (function names, error codes, config keys) carry strong signal
+# that embeddings dilute.
+HYBRID_SEARCH = _flag("HYBRID_SEARCH", "true")
+RRF_K = int(os.getenv("RRF_K", "60"))
+# candidates pulled from each retriever, per collection, before fusion
+CANDIDATE_POOL = int(os.getenv("CANDIDATE_POOL", "30"))
+
+# Optional cross-encoder reranking (second stage). Off by default so offline/CI
+# runs never trigger a model download.
+RERANK_ENABLED = _flag("RERANK_ENABLED", "false")
+RERANK_MODEL = os.getenv("RERANK_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")
+
+# Maximal Marginal Relevance — diversify the final chunk selection so the
+# overlapping chunker does not spend the LLM context budget on near-duplicate
+# passages. lambda=1.0 is pure relevance, 0.0 is pure diversity.
+MMR_ENABLED = _flag("MMR_ENABLED", "true")
+MMR_LAMBDA = float(os.getenv("MMR_LAMBDA", "0.5"))
+
 # Repos to ingest
 DEFAULT_REPOS = [
     "https://github.com/pallets/flask",

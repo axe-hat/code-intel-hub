@@ -1,6 +1,6 @@
 # CodeIntelHub
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 41 passed](https://img.shields.io/badge/tests-41%20passed-brightgreen)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 62 passed](https://img.shields.io/badge/tests-62%20passed-brightgreen)
 
 **Ask your codebase anything — RAG-powered engineering intelligence.**
 
@@ -11,13 +11,16 @@ An open-source platform that ingests GitHub repositories, documentation, and inc
 ## Features
 
 - **AST-Based Code Chunking** — Parses Python files by functions and classes using the `ast` module, not arbitrary line splits
+- **Hybrid Retrieval** — BM25 lexical search fused with dense vector search per collection via Reciprocal Rank Fusion (RRF), so exact identifiers (function names, error codes, config keys) rank alongside semantic matches
+- **MMR Diversity Selection** — Maximal Marginal Relevance drops near-duplicate chunks from overlapping windows so the LLM context budget covers distinct evidence
+- **Optional Cross-Encoder Reranking** — Second-stage precision boost over the fused candidate pool (off by default; no model download in CI)
 - **Smart Query Routing** — Automatically routes questions to the right collection (code, docs, or incidents)
 - **File-Path Citations** — Every answer cites `repo/file.py:L42-L87`, not generic "Source 1"
 - **Code Explainer** — Select any function or class and get a plain-English explanation
 - **Onboarding Generator** — One-click walkthrough for new engineers: entry points, core modules, data flow, patterns
 - **Incident Analysis** — Search past postmortems, find root causes, detect recurring failure patterns
 - **Three-Collection Architecture** — Separate vector stores for code, docs, and incidents with unified search
-- **Evaluation Pipeline** — 12 curated Q&A pairs with keyword recall, file coverage, and routing accuracy metrics
+- **Evaluation Pipeline** — 12 curated Q&A pairs with keyword recall, file coverage, routing accuracy, and retrieval-diversity metrics
 - **FastAPI Backend** — 8 REST endpoints for programmatic access
 - **Configurable LLM** — Works with Ollama (local) or HuggingFace Inference API (cloud)
 - **Docker Ready** — One-command deployment with docker-compose
@@ -36,7 +39,7 @@ graph LR
     F --> I[ChromaDB<br>incident_chunks]
 
     J[User Query] --> K[Query Router]
-    K -->|code/docs/incidents| L[Multi-Collection<br>Retriever]
+    K -->|code/docs/incidents| L[Hybrid Retriever<br>BM25 + dense, RRF fused<br>+ optional rerank + MMR]
     G --> L
     H --> L
     I --> L
@@ -59,7 +62,7 @@ graph LR
 1. **Ingest** — Clone repos, parse Python files via AST into semantic chunks (functions, classes, docstrings). Markdown docs split by headings. Incident reports parsed as structured postmortems.
 2. **Embed** — Each chunk embedded with `all-MiniLM-L6-v2` (384-dim) and stored in one of three ChromaDB collections: `code_chunks`, `doc_chunks`, `incident_chunks`.
 3. **Route** — When you ask a question, the query router scores it against keyword patterns to decide which collection(s) to search.
-4. **Retrieve** — Cosine similarity search returns the top-K most relevant chunks with metadata (file path, line numbers, repo name).
+4. **Retrieve** — For each routed collection, a dense vector pool and a BM25 lexical pool are fused with Reciprocal Rank Fusion, optionally reranked by a cross-encoder, then reduced to the final top-K with MMR diversity selection. Every chunk keeps its file path, line numbers, and repo metadata.
 5. **Generate** — Retrieved chunks are fed as context to the LLM (Ollama or HuggingFace) with task-specific prompts (QA, explain, onboard, incident analysis).
 
 ---
@@ -94,6 +97,7 @@ pip install -r requirements.txt
 | `uvicorn>=0.30.0` | ASGI server |
 | `streamlit>=1.38.0` | Frontend UI (4 tabs) |
 | `gitpython>=3.1.40` | Repository cloning and management |
+| `rank-bm25>=0.2.2` | BM25 lexical index for hybrid retrieval |
 | `requests>=2.32.0` | HTTP client |
 | `python-dotenv>=1.0.0` | Environment variable loading |
 | `pytest>=8.0.0` | Test framework |
@@ -118,6 +122,14 @@ OLLAMA_URL=http://localhost:11434
 # LLM_BACKEND=hf
 # HF_MODEL=mistralai/Mistral-7B-Instruct-v0.3
 # HF_API_TOKEN=hf_xxxxx
+
+# === Retrieval ===
+HYBRID_SEARCH=true                 # BM25 + dense fused with RRF
+RRF_K=60
+CANDIDATE_POOL=30                  # candidates per retriever before fusion
+RERANK_ENABLED=false               # optional cross-encoder second stage
+MMR_ENABLED=true                   # diversify final chunks
+MMR_LAMBDA=0.5                     # 1.0 = pure relevance, 0.0 = pure diversity
 
 # === Embedding ===
 EMBEDDING_MODEL=all-MiniLM-L6-v2   # ~80MB, CPU-safe
@@ -276,7 +288,7 @@ docker-compose up --build
 PYTHONPATH=. pytest tests/ -v
 ```
 
-**Test suite (41 tests):**
+**Test suite (62 tests):**
 | File | Tests | Coverage |
 |------|-------|----------|
 | `test_code_chunker.py` | 8 | AST parsing, function/class extraction, fallbacks |
@@ -284,6 +296,9 @@ PYTHONPATH=. pytest tests/ -v
 | `test_incidents.py` | 6 | Incident parsing, field extraction, directory loading |
 | `test_metadata.py` | 5 | Language detection, file classification, imports |
 | `test_retrieval.py` | 7 | Query routing, category detection, score filtering |
+| `test_hybrid.py` | 9 | BM25 index, tokenizer, fusion key, RRF fusion |
+| `test_diversity.py` | 6 | MMR selection, near-duplicate dropping, edge cases |
+| `test_metrics.py` | 6 | Retrieval diversity, keyword recall, file coverage |
 | `test_generation.py` | 7 | Context formatting, prompts, LLM retry/error handling |
 | `test_api.py` | 4 | FastAPI endpoints |
 
@@ -324,7 +339,10 @@ code-intel-hub/
 │   │   └── embedder.py              # Sentence-transformers embedding utilities
 │   ├── retrieval/
 │   │   ├── query_router.py          # Smart routing: code vs docs vs incidents
-│   │   └── retriever.py             # Multi-collection search with ranking
+│   │   ├── hybrid.py                # BM25 lexical index + Reciprocal Rank Fusion
+│   │   ├── diversity.py             # MMR diversity-aware final selection
+│   │   ├── reranker.py              # Optional cross-encoder second-stage reranking
+│   │   └── retriever.py             # Multi-collection hybrid search + MMR
 │   ├── generation/
 │   │   ├── llm.py                   # LLM abstraction (Ollama + HuggingFace)
 │   │   ├── qa_chain.py              # Q&A with file-path citations
@@ -333,7 +351,7 @@ code-intel-hub/
 │   │   └── incident_analyzer.py     # Root cause analysis + pattern detection
 │   ├── evaluation/
 │   │   ├── eval_dataset.py          # 12 curated Q&A pairs (code, docs, incidents)
-│   │   └── metrics.py               # Keyword recall, file coverage, routing accuracy
+│   │   └── metrics.py               # Keyword recall, file coverage, routing, diversity
 │   └── api/
 │       └── server.py                # FastAPI with 8 endpoints
 ├── ui/
@@ -351,7 +369,7 @@ code-intel-hub/
 │   ├── repos/                       # Cloned repos (gitignored)
 │   ├── docs/                        # Ingested docs (gitignored)
 │   └── vectorstore/                 # ChromaDB store (gitignored)
-├── tests/                           # 41 tests across 7 modules
+├── tests/                           # 62 tests across 10 modules
 ├── docker/                          # Dockerfile + docker-compose
 ├── docs/
 │   └── architecture.md              # Architecture details + mermaid diagrams
@@ -380,7 +398,7 @@ code-intel-hub/
 
 6. **Route** — When a query arrives, the query router classifies it by keyword matching into code, docs, or incidents. Ambiguous queries search all three collections.
 
-7. **Retrieve** — Cosine similarity search across routed collections, with optional repo filtering. Results are ranked by score across collections.
+7. **Retrieve** — Per routed collection, a dense cosine-similarity pool and a BM25 lexical pool are fused with Reciprocal Rank Fusion (`HYBRID_SEARCH`), with optional repo filtering. The merged pool is optionally reranked by a cross-encoder (`RERANK_ENABLED`), then reduced to the final top-K by MMR diversity selection (`MMR_ENABLED`) so overlapping near-duplicate chunks don't crowd out distinct evidence.
 
 8. **Generate** — Retrieved context is passed to an LLM with mode-specific prompts:
    - **Q&A**: Answer with `[file:L42-L87]` citations
@@ -404,6 +422,13 @@ code-intel-hub/
 | `LLM_TIMEOUT` | `120` | LLM request timeout (seconds) |
 | `LLM_MAX_RETRIES` | `2` | Retries on transient LLM network errors |
 | `MIN_RELEVANCE_SCORE` | `0.0` | Drop retrieved chunks below this score (0.0 = keep all) |
+| `HYBRID_SEARCH` | `true` | Fuse BM25 lexical + dense vector search with RRF |
+| `RRF_K` | `60` | Reciprocal Rank Fusion damping constant |
+| `CANDIDATE_POOL` | `30` | Candidates pulled per retriever before fusion |
+| `RERANK_ENABLED` | `false` | Enable second-stage cross-encoder reranking |
+| `RERANK_MODEL` | `cross-encoder/ms-marco-MiniLM-L-6-v2` | Cross-encoder model for reranking |
+| `MMR_ENABLED` | `true` | Diversify final chunks with Maximal Marginal Relevance |
+| `MMR_LAMBDA` | `0.5` | MMR trade-off: 1.0 = pure relevance, 0.0 = pure diversity |
 
 **Hard-coded params** (in `src/config.py`):
 - `TOP_K = 10` — Chunks per query
@@ -447,6 +472,7 @@ Run `scripts/05_run_eval.py` to benchmark against 12 curated Q&A pairs:
 | **Keyword Recall** | Expected keywords found in answer | >70% |
 | **File Coverage** | Correct source files retrieved | >80% |
 | **Routing Accuracy** | Query routed to correct collection | >90% |
+| **Retrieval Diversity** | 1 − mean pairwise chunk overlap (MMR effect) | >0.6 |
 | **Latency (p50)** | Median response time | <5s |
 
 Results saved to `data/eval_report.json`.
@@ -469,10 +495,12 @@ This loads pre-built chunks from `data/sample/` and runs retrieval-only queries 
 ## What Makes This Different
 
 1. **AST-based chunking** — Splits code by semantic units (functions, classes), not by token count
-2. **Query routing** — Searches the right collection, not one giant index
-3. **Onboarding generator** — A product feature, not just a tech demo
-4. **Incident analysis** — Connects past failures to current questions
-5. **File-path citations** — `file.py:L42` is what developers trust
+2. **Hybrid retrieval** — BM25 lexical + dense fused with RRF, so exact identifiers rank next to semantic matches
+3. **Query routing** — Searches the right collection, not one giant index
+4. **MMR diversity** — Distinct evidence in the context window, not near-duplicate chunks
+5. **Onboarding generator** — A product feature, not just a tech demo
+6. **Incident analysis** — Connects past failures to current questions
+7. **File-path citations** — `file.py:L42` is what developers trust
 
 ---
 

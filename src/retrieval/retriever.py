@@ -1,8 +1,28 @@
-"""Multi-collection semantic search with query routing."""
+"""Multi-collection semantic search with query routing and hybrid retrieval.
+
+Pipeline per request:
+  1. route the query to one or more collections (code / docs / incidents)
+  2. for each collection: pull a dense pool and a BM25 lexical pool, then fuse
+     them with Reciprocal Rank Fusion (unless HYBRID_SEARCH is off, in which
+     case only the dense pool is used)
+  3. merge the fused per-collection lists into one candidate pool
+  4. optionally rerank the pool with a cross-encoder (RERANK_ENABLED)
+  5. select the final top-n with Maximal Marginal Relevance to drop
+     near-duplicate chunks (MMR_ENABLED), else take the top-n by score
+
+Every returned chunk keeps the `collection` tag and a `score` field so the
+generation modules (qa_chain, code_explainer, incident_analyzer, onboarding)
+keep working unchanged.
+"""
 
 from src.retrieval.query_router import route_query
-from src.vectorstore.chroma_store import get_collection, list_repos
-from src.config import TOP_K, MIN_RELEVANCE_SCORE
+from src.retrieval.diversity import mmr_select
+from src.retrieval.hybrid import get_bm25_index, reciprocal_rank_fusion
+from src.vectorstore.chroma_store import get_collection, list_repos, COLLECTIONS
+from src.config import (
+    TOP_K, MIN_RELEVANCE_SCORE, HYBRID_SEARCH, RRF_K, CANDIDATE_POOL,
+    RERANK_ENABLED, MMR_ENABLED, MMR_LAMBDA,
+)
 
 
 def filter_by_score(chunks: list[dict], min_score: float) -> list[dict]:
@@ -16,9 +36,64 @@ def filter_by_score(chunks: list[dict], min_score: float) -> list[dict]:
     return [c for c in chunks if c.get("score", 0.0) >= min_score]
 
 
+def _dense_search(collection, col_name: str, query: str, n: int,
+                  where: dict | None) -> list[dict]:
+    """Dense vector query against one collection, normalised to chunk dicts."""
+    try:
+        results = collection.query(
+            query_texts=[query],
+            n_results=min(n, collection.count() or n),
+            where=where if where and collection.count() > 0 else None,
+        )
+    except Exception:
+        return []
+
+    if not results or not results.get("documents"):
+        return []
+
+    docs = results["documents"][0]
+    metas = results["metadatas"][0] if results.get("metadatas") else [{}] * len(docs)
+    distances = results["distances"][0] if results.get("distances") else [0.0] * len(docs)
+
+    out = []
+    for doc, meta, dist in zip(docs, metas, distances):
+        out.append({
+            "text": doc,
+            "metadata": meta or {},
+            "score": round(max(0.0, 1.0 - dist), 4),
+            "collection": col_name,
+        })
+    return out
+
+
+def _search_collection(col_name: str, query: str, where: dict | None) -> list[dict]:
+    """Retrieve a fused candidate pool from one collection."""
+    try:
+        collection = get_collection(col_name)
+    except Exception:
+        return []
+
+    pool = CANDIDATE_POOL if HYBRID_SEARCH else TOP_K
+    dense = _dense_search(collection, col_name, query, pool, where)
+
+    if not HYBRID_SEARCH:
+        return dense
+
+    bm25_hits = get_bm25_index(COLLECTIONS.get(col_name, col_name)).search(
+        query, CANDIDATE_POOL, where=where)
+    for hit in bm25_hits:
+        hit["collection"] = col_name
+        hit.setdefault("score", 0.0)
+
+    fused = reciprocal_rank_fusion([dense, bm25_hits], k=RRF_K)
+    for c in fused:
+        c.setdefault("collection", col_name)
+    return fused
+
+
 def retrieve(query: str, n_results: int = None, repo_filter: str = None,
              collection_filter: str = None, min_score: float = None) -> list[dict]:
-    """Search across collections with smart routing.
+    """Search across collections with smart routing and hybrid fusion.
 
     Args:
         query: Natural language query
@@ -37,46 +112,26 @@ def retrieve(query: str, n_results: int = None, repo_filter: str = None,
     else:
         collections_to_search = route_query(query)
 
+    where_filter = {"repo": repo_filter} if repo_filter else None
+
     all_results = []
-
     for col_name in collections_to_search:
-        try:
-            collection = get_collection(col_name)
-        except Exception:
-            continue
+        all_results.extend(_search_collection(col_name, query, where_filter))
 
-        where_filter = None
-        if repo_filter:
-            where_filter = {"repo": repo_filter}
-
-        try:
-            results = collection.query(
-                query_texts=[query],
-                n_results=min(n_results, collection.count() or n_results),
-                where=where_filter if where_filter and collection.count() > 0 else None,
-            )
-        except Exception:
-            continue
-
-        if not results or not results.get("documents"):
-            continue
-
-        docs = results["documents"][0]
-        metas = results["metadatas"][0] if results.get("metadatas") else [{}] * len(docs)
-        distances = results["distances"][0] if results.get("distances") else [0.0] * len(docs)
-
-        for doc, meta, dist in zip(docs, metas, distances):
-            score = max(0.0, 1.0 - dist)
-            all_results.append({
-                "text": doc,
-                "metadata": meta or {},
-                "score": round(score, 4),
-                "collection": col_name,
-            })
-
-    # Sort by score descending, drop low-relevance noise, return top n
-    all_results.sort(key=lambda x: x["score"], reverse=True)
+    # Rank the merged candidate pool: hybrid path ranks by fused RRF score,
+    # dense-only path by cosine score.
+    rank_key = "rrf_score" if HYBRID_SEARCH else "score"
+    all_results.sort(key=lambda x: x.get(rank_key, x.get("score", 0.0)), reverse=True)
     all_results = filter_by_score(all_results, min_score)
+
+    if RERANK_ENABLED and all_results:
+        from src.retrieval.reranker import rerank
+        all_results = rerank(query, all_results, top_n=max(n_results * 2, n_results))
+        rank_key = "rerank_score"
+
+    if MMR_ENABLED:
+        return mmr_select(all_results, k=n_results, lambda_=MMR_LAMBDA,
+                          relevance_key=rank_key)
     return all_results[:n_results]
 
 
