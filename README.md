@@ -20,7 +20,7 @@ An open-source platform that ingests GitHub repositories, documentation, and inc
 - **Onboarding Generator** — One-click walkthrough for new engineers: entry points, core modules, data flow, patterns
 - **Incident Analysis** — Search past postmortems, find root causes, detect recurring failure patterns
 - **Three-Collection Architecture** — Separate vector stores for code, docs, and incidents with unified search
-- **Evaluation Pipeline** — 12 curated Q&A pairs with keyword recall, file coverage, routing accuracy, and retrieval-diversity metrics
+- **Evaluation Pipeline** — 12 curated Q&A pairs scoring keyword recall, file coverage, routing accuracy, retrieval diversity, and answer groundedness (faithfulness) with citation rate
 - **FastAPI Backend** — 8 REST endpoints for programmatic access
 - **Configurable LLM** — Works with Ollama (local) or HuggingFace Inference API (cloud)
 - **Docker Ready** — One-command deployment with docker-compose
@@ -288,7 +288,7 @@ docker-compose up --build
 PYTHONPATH=. pytest tests/ -v
 ```
 
-**Test suite (62 tests):**
+**Test suite (68 tests):**
 | File | Tests | Coverage |
 |------|-------|----------|
 | `test_code_chunker.py` | 8 | AST parsing, function/class extraction, fallbacks |
@@ -298,7 +298,7 @@ PYTHONPATH=. pytest tests/ -v
 | `test_retrieval.py` | 7 | Query routing, category detection, score filtering |
 | `test_hybrid.py` | 9 | BM25 index, tokenizer, fusion key, RRF fusion |
 | `test_diversity.py` | 6 | MMR selection, near-duplicate dropping, edge cases |
-| `test_metrics.py` | 6 | Retrieval diversity, keyword recall, file coverage |
+| `test_metrics.py` | 12 | Retrieval diversity, keyword recall, file coverage, groundedness, citation detection |
 | `test_generation.py` | 7 | Context formatting, prompts, LLM retry/error handling |
 | `test_api.py` | 4 | FastAPI endpoints |
 
@@ -369,7 +369,7 @@ code-intel-hub/
 │   ├── repos/                       # Cloned repos (gitignored)
 │   ├── docs/                        # Ingested docs (gitignored)
 │   └── vectorstore/                 # ChromaDB store (gitignored)
-├── tests/                           # 62 tests across 10 modules
+├── tests/                           # 68 tests across 10 modules
 ├── docker/                          # Dockerfile + docker-compose
 ├── docs/
 │   └── architecture.md              # Architecture details + mermaid diagrams
@@ -467,13 +467,31 @@ python scripts/04_build_vectorstore.py
 
 Run `scripts/05_run_eval.py` to benchmark against 12 curated Q&A pairs:
 
+```bash
+python scripts/05_run_eval.py                 # retrieval metrics only, no LLM needed
+python scripts/05_run_eval.py --with-answers  # also generate answers and score groundedness
+```
+
 | Metric | Description | Target |
 |--------|-------------|--------|
-| **Keyword Recall** | Expected keywords found in answer | >70% |
+| **Keyword Recall** | Expected keywords found in the scored text | >70% |
 | **File Coverage** | Correct source files retrieved | >80% |
 | **Routing Accuracy** | Query routed to correct collection | >90% |
 | **Retrieval Diversity** | 1 − mean pairwise chunk overlap (MMR effect) | >0.6 |
+| **Groundedness** † | Answer sentences supported by retrieved context — the hallucination signal | >85% |
+| **Citation Rate** † | Answers citing at least one `[file_path:lines]` | >90% |
 | **Latency (p50)** | Median response time | <5s |
+
+† Reported only with `--with-answers`.
+
+Groundedness uses a reference-free lexical proxy rather than an LLM-as-judge
+call, so the evaluation stays deterministic and runs offline in CI.
+
+Every result records a `scored_against` field. Without `--with-answers` the
+keyword metric scores the **retrieved context**, which measures retrieval
+rather than answer quality and reads optimistically — on the sample corpus it
+reports 81.7%, while scoring the actual generated answers gives 75.0%. Quote
+the `--with-answers` numbers when you care about what the model really said.
 
 Results saved to `data/eval_report.json`.
 
