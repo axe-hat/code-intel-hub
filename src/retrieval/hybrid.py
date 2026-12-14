@@ -24,8 +24,10 @@ from src.vectorstore.chroma_store import get_collection
 # lexical matching lands on the exact symbol a developer typed in the query.
 _TOKEN = re.compile(r"[a-z0-9_]+(?:\.[a-z0-9_]+)*")
 
-# module-level cache: collection_name -> (chunk_count, BM25Index)
-_INDEX_CACHE: dict[str, tuple[int, "BM25Index"]] = {}
+# module-level cache: collection_name -> ((collection_id, chunk_count), BM25Index)
+# The id changes when a collection is reset, so a rebuilt store with the same
+# chunk count never serves a stale index.
+_INDEX_CACHE: dict[str, tuple[tuple[str, int], "BM25Index"]] = {}
 
 
 def tokenize(text: str) -> list[str]:
@@ -85,14 +87,14 @@ def _matches(meta: dict, where: dict) -> bool:
 
 def get_bm25_index(collection_name: str) -> BM25Index:
     collection = get_collection(collection_name)
-    count = collection.count()
+    version = (str(collection.id), collection.count())
     cached = _INDEX_CACHE.get(collection_name)
-    if cached and cached[0] == count:
+    if cached and cached[0] == version:
         return cached[1]
 
     data = collection.get(include=["documents", "metadatas"])
     index = BM25Index(data.get("documents") or [], data.get("metadatas") or [])
-    _INDEX_CACHE[collection_name] = (count, index)
+    _INDEX_CACHE[collection_name] = (version, index)
     return index
 
 

@@ -18,7 +18,10 @@ keep working unchanged.
 from src.retrieval.query_router import route_query
 from src.retrieval.diversity import mmr_select
 from src.retrieval.hybrid import get_bm25_index, reciprocal_rank_fusion
-from src.vectorstore.chroma_store import get_collection, list_repos, COLLECTIONS
+from src.vectorstore.chroma_store import (
+    get_collection, list_repos, resolve_collection, distance_space,
+    distance_to_similarity,
+)
 from src.config import (
     TOP_K, MIN_RELEVANCE_SCORE, HYBRID_SEARCH, RRF_K, CANDIDATE_POOL,
     RERANK_ENABLED, MMR_ENABLED, MMR_LAMBDA,
@@ -55,12 +58,13 @@ def _dense_search(collection, col_name: str, query: str, n: int,
     metas = results["metadatas"][0] if results.get("metadatas") else [{}] * len(docs)
     distances = results["distances"][0] if results.get("distances") else [0.0] * len(docs)
 
+    space = distance_space(collection)
     out = []
     for doc, meta, dist in zip(docs, metas, distances):
         out.append({
             "text": doc,
             "metadata": meta or {},
-            "score": round(max(0.0, 1.0 - dist), 4),
+            "score": distance_to_similarity(dist, space),
             "collection": col_name,
         })
     return out
@@ -79,7 +83,7 @@ def _search_collection(col_name: str, query: str, where: dict | None) -> list[di
     if not HYBRID_SEARCH:
         return dense
 
-    bm25_hits = get_bm25_index(COLLECTIONS.get(col_name, col_name)).search(
+    bm25_hits = get_bm25_index(col_name).search(
         query, CANDIDATE_POOL, where=where)
     for hit in bm25_hits:
         hit["collection"] = col_name
@@ -101,6 +105,9 @@ def retrieve(query: str, n_results: int = None, repo_filter: str = None,
         repo_filter: Optional repo name to filter results
         collection_filter: Force a specific collection instead of routing
         min_score: Drop results below this relevance score (default: MIN_RELEVANCE_SCORE)
+
+    Raises:
+        ValueError: if collection_filter is not code, docs or incidents.
     """
     if n_results is None:
         n_results = TOP_K
@@ -108,6 +115,7 @@ def retrieve(query: str, n_results: int = None, repo_filter: str = None,
         min_score = MIN_RELEVANCE_SCORE
 
     if collection_filter:
+        resolve_collection(collection_filter)  # reject unknown names early
         collections_to_search = [collection_filter]
     else:
         collections_to_search = route_query(query)
