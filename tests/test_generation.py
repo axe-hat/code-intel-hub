@@ -116,3 +116,76 @@ def test_format_context_multiple_chunks():
     assert "b.py" in result
     assert "chunk one" in result
     assert "chunk two" in result
+
+
+class _HTTPErrorResponse:
+    def __init__(self, status):
+        self.status_code = status
+
+    def raise_for_status(self):
+        raise requests.exceptions.HTTPError(f"{self.status_code}", response=self)
+
+
+def test_permanent_http_error_is_not_retried(monkeypatch):
+    monkeypatch.setattr(llm_module.time, "sleep", lambda _s: None)
+    calls = {"n": 0}
+
+    def unauthorized(*_args, **_kwargs):
+        calls["n"] += 1
+        return _HTTPErrorResponse(401)
+
+    monkeypatch.setattr(llm_module.requests, "post", unauthorized)
+    with pytest.raises(LLMError, match="1 attempt"):
+        call_llm("hi")
+    assert calls["n"] == 1
+
+
+def test_server_error_is_retried(monkeypatch):
+    monkeypatch.setattr(llm_module.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(llm_module, "LLM_MAX_RETRIES", 2)
+    calls = {"n": 0}
+
+    def unavailable_then_ok(*_args, **_kwargs):
+        calls["n"] += 1
+        if calls["n"] < 3:
+            return _HTTPErrorResponse(503)
+        return _FakeResponse({"response": "recovered"})
+
+    monkeypatch.setattr(llm_module.requests, "post", unavailable_then_ok)
+    assert call_llm("hi") == "recovered"
+    assert calls["n"] == 3
+
+
+def test_hf_backend_uses_router_chat_completions(monkeypatch):
+    monkeypatch.setattr(llm_module, "LLM_BACKEND", "hf")
+    monkeypatch.setattr(llm_module, "HF_API_TOKEN", "hf_test")
+    monkeypatch.setattr(llm_module, "HF_MODEL", "org/model")
+    seen = {}
+
+    def post(url, headers=None, json=None, timeout=None):
+        seen.update(url=url, headers=headers, json=json)
+        return _FakeResponse({"choices": [{"message": {"content": " hi there "}}]})
+
+    monkeypatch.setattr(llm_module.requests, "post", post)
+    assert call_llm("question", max_tokens=64, temperature=0.1) == "hi there"
+    assert seen["url"] == "https://router.huggingface.co/v1/chat/completions"
+    assert seen["headers"]["Authorization"] == "Bearer hf_test"
+    assert seen["json"]["model"] == "org/model"
+    assert seen["json"]["messages"] == [{"role": "user", "content": "question"}]
+    assert seen["json"]["max_tokens"] == 64
+
+
+def test_hf_backend_requires_token(monkeypatch):
+    monkeypatch.setattr(llm_module, "LLM_BACKEND", "hf")
+    monkeypatch.setattr(llm_module, "HF_API_TOKEN", "")
+    with pytest.raises(LLMError, match="HF_API_TOKEN"):
+        call_llm("hi")
+
+
+def test_hf_backend_rejects_malformed_response(monkeypatch):
+    monkeypatch.setattr(llm_module, "LLM_BACKEND", "hf")
+    monkeypatch.setattr(llm_module, "HF_API_TOKEN", "hf_test")
+    monkeypatch.setattr(llm_module.requests, "post",
+                        lambda *a, **k: _FakeResponse({"error": "model not supported"}))
+    with pytest.raises(LLMError, match="Unexpected response"):
+        call_llm("hi")

@@ -19,6 +19,8 @@ LLM_MODEL = os.getenv("LLM_MODEL", "gemma2:9b")
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434")
 HF_MODEL = os.getenv("HF_MODEL", "mistralai/Mistral-7B-Instruct-v0.3")
 HF_API_TOKEN = os.getenv("HF_API_TOKEN", "")
+# OpenAI-compatible Hugging Face Inference Providers router
+HF_ROUTER_URL = os.getenv("HF_ROUTER_URL", "https://router.huggingface.co/v1")
 LLM_TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
 LLM_MAX_RETRIES = int(os.getenv("LLM_MAX_RETRIES", "2"))
 

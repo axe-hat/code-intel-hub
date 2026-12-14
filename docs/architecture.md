@@ -75,4 +75,4 @@ If no strong signal is detected, all three collections are searched.
 
 Configurable via environment variables:
 - **Ollama** (default): Local inference, no API key needed
-- **HuggingFace Inference API**: Cloud fallback, free tier available
+- **Hugging Face Inference Providers**: Cloud fallback via the OpenAI-compatible router (`router.huggingface.co/v1/chat/completions`)
