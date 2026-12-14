@@ -23,8 +23,11 @@ QUERY_PATTERNS = {
 def route_query(query: str) -> list[str]:
     """Determine which collections to search based on query content.
 
-    Returns a list of collection names sorted by relevance.
-    If no strong signal, returns all collections.
+    Returns only the collections whose keywords match, most matches first.
+    If nothing matches, returns all collections. Relevance scores are not
+    comparable across collections (RRF ranks are per collection), so searching
+    an unmatched collection would let its top chunk compete on equal terms
+    with genuinely relevant ones.
     """
     if not query or not query.strip():
         return ["code", "docs", "incidents"]
@@ -39,7 +42,8 @@ def route_query(query: str) -> list[str]:
     if max(scores.values()) == 0:
         return ["code", "docs", "incidents"]
 
-    return sorted(scores, key=scores.get, reverse=True)
+    matched = [c for c in scores if scores[c] > 0]
+    return sorted(matched, key=scores.get, reverse=True)
 
 
 def get_query_category(query: str) -> str:

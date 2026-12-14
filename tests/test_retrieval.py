@@ -44,3 +44,14 @@ def test_filter_by_score_drops_low_relevance():
 def test_filter_by_score_zero_is_noop():
     chunks = [{"text": "a", "score": 0.1}, {"text": "b", "score": 0.0}]
     assert filter_by_score(chunks, 0.0) == chunks
+
+
+def test_route_searches_only_matching_collections():
+    # a pure code question must not pull in docs/incidents, whose per-collection
+    # RRF scores would otherwise compete on equal terms with real code hits
+    assert route_query("How does the create_app function work?") == ["code"]
+
+
+def test_route_mixed_query_keeps_every_matching_collection():
+    result = route_query("Which function caused the outage?")
+    assert set(result) == {"code", "incidents"}

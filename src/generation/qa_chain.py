@@ -48,7 +48,9 @@ def answer_question(question: str, repo: str = None, collection: str = None) -> 
         "sources": [
             {
                 "text": c["text"][:300],
-                "file_path": c["metadata"].get("file_path", c["metadata"].get("source", "")),
+                "file_path": (c["metadata"].get("file_path")
+                              or c["metadata"].get("source")
+                              or c["metadata"].get("filename", "")),
                 "repo": c["metadata"].get("repo", ""),
                 "type": c["metadata"].get("type", ""),
                 "line_start": c["metadata"].get("line_start", ""),
