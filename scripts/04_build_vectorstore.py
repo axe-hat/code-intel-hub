@@ -23,7 +23,7 @@ if __name__ == "__main__":
             print(f"\n  Skipping {name}: {path} not found")
             continue
 
-        with open(path) as f:
+        with open(path, encoding="utf-8") as f:
             chunks = json.load(f)
 
         print(f"\n  Adding {len(chunks)} chunks to '{name}' collection...")

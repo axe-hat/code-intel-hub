@@ -42,7 +42,7 @@ if __name__ == "__main__":
 
     out_path = DATA_DIR / "processed_code_chunks.json"
     out_path.parent.mkdir(parents=True, exist_ok=True)
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(all_chunks, f, indent=2, default=str)
 
     print(f"\nTotal: {len(all_chunks)} code chunks saved to {out_path}")

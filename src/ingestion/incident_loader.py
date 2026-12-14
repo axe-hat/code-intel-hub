@@ -15,7 +15,7 @@ def load_incidents(incidents_dir: Path = None) -> list[dict]:
         return incidents
 
     for file_path in sorted(incidents_dir.glob("*.md")):
-        content = file_path.read_text(errors="ignore")
+        content = file_path.read_text(encoding="utf-8", errors="ignore")
         if not content.strip():
             continue
 

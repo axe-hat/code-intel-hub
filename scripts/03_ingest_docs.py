@@ -49,10 +49,10 @@ if __name__ == "__main__":
     doc_path = DATA_DIR / "processed_doc_chunks.json"
     inc_path = DATA_DIR / "processed_incident_chunks.json"
 
-    with open(doc_path, "w") as f:
+    with open(doc_path, "w", encoding="utf-8") as f:
         json.dump(doc_chunks, f, indent=2, default=str)
 
-    with open(inc_path, "w") as f:
+    with open(inc_path, "w", encoding="utf-8") as f:
         json.dump(incident_chunks, f, indent=2, default=str)
 
     print(f"\nDoc chunks: {len(doc_chunks)} -> {doc_path}")

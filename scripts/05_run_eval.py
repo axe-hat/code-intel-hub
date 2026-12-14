@@ -76,7 +76,7 @@ if __name__ == "__main__":
             sum(1 for r in results if r["has_citation"]) / len(results), 3)
 
     out_path = DATA_DIR / "eval_report.json"
-    with open(out_path, "w") as f:
+    with open(out_path, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2)
 
     print(f"\n{'=' * 60}")
