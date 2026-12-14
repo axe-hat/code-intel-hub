@@ -1,6 +1,6 @@
 # CodeIntelHub
 
-![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 62 passed](https://img.shields.io/badge/tests-62%20passed-brightgreen)
+![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue) ![License: MIT](https://img.shields.io/badge/license-MIT-green) ![Tests: 105 passed](https://img.shields.io/badge/tests-105%20passed-brightgreen)
 
 **Ask your codebase anything — RAG-powered engineering intelligence.**
 
@@ -22,7 +22,7 @@ An open-source platform that ingests GitHub repositories, documentation, and inc
 - **Three-Collection Architecture** — Separate vector stores for code, docs, and incidents with unified search
 - **Evaluation Pipeline** — 12 curated Q&A pairs scoring keyword recall, file coverage, routing accuracy, retrieval diversity, and answer groundedness (faithfulness) with citation rate
 - **FastAPI Backend** — 8 REST endpoints for programmatic access
-- **Configurable LLM** — Works with Ollama (local) or HuggingFace Inference API (cloud)
+- **Configurable LLM** — Works with Ollama (local) or Hugging Face Inference Providers (cloud, OpenAI-compatible router)
 - **Docker Ready** — One-command deployment with docker-compose
 
 ## Architecture
@@ -91,7 +91,7 @@ pip install -r requirements.txt
 **Dependencies:**
 | Package | Purpose |
 |---------|---------|
-| `chromadb>=0.5.0` | Vector store (3 collections, cosine similarity) |
+| `chromadb>=0.6.3,<0.7` | Vector store (3 collections, cosine similarity) |
 | `sentence-transformers>=3.0.0` | Embedding model (`all-MiniLM-L6-v2`, 384-dim) |
 | `fastapi>=0.115.0` | REST API framework |
 | `uvicorn>=0.30.0` | ASGI server |
@@ -118,7 +118,10 @@ LLM_BACKEND=ollama
 LLM_MODEL=gemma2:9b
 OLLAMA_URL=http://localhost:11434
 
-# Option B: HuggingFace Inference API (cloud, free tier)
+# Option B: Hugging Face Inference Providers (cloud)
+# Calls https://router.huggingface.co/v1/chat/completions. The token needs the
+# "Make calls to Inference Providers" permission, and HF_MODEL must be a chat
+# model that at least one provider serves (see huggingface.co/models?inference_provider=all).
 # LLM_BACKEND=hf
 # HF_MODEL=mistralai/Mistral-7B-Instruct-v0.3
 # HF_API_TOKEN=hf_xxxxx
@@ -242,7 +245,7 @@ curl -X POST http://localhost:8000/api/explain \
 ```
 
 ### `POST /api/onboarding/{repo_name}`
-Generate an onboarding guide.
+Generate an onboarding guide. The repo must be indexed (404 otherwise); names with path separators or `..` are rejected with 400.
 ```bash
 curl -X POST http://localhost:8000/api/onboarding/flask
 ```
@@ -262,12 +265,16 @@ curl http://localhost:8000/api/incident-patterns
 ```
 
 ### `POST /api/search`
-Raw semantic search without LLM.
+Raw hybrid search without LLM. `collection` is optional and must be `code`, `docs` or `incidents`.
 ```bash
 curl -X POST http://localhost:8000/api/search \
   -H "Content-Type: application/json" \
   -d '{"question": "dependency injection", "collection": "code"}'
 ```
+
+**Validation:** `question` / `query` must be non-blank (max 2,000 characters) and `collection` must be `code`, `docs` or `incidents`; anything else gets a 422 instead of a 500 or a stray empty collection. Retrieval and LLM calls run in FastAPI's worker thread pool, so a slow answer does not block other requests.
+
+**Scores:** every collection uses cosine distance, so `score` and `confidence` are cosine similarities in [0, 1]. Stores built by older versions (Chroma's default L2 space) are converted to the same scale on read; rebuild them with `scripts/04_build_vectorstore.py` after deleting `data/vectorstore` to switch them to cosine. Re-running the build script upserts, so it refreshes chunks instead of skipping existing IDs.
 
 ---
 
@@ -288,19 +295,23 @@ docker-compose up --build
 PYTHONPATH=. pytest tests/ -v
 ```
 
-**Test suite (68 tests):**
+Set `CIH_E2E_REAL_MODEL=1` to also run the end-to-end suite with the real `all-MiniLM-L6-v2` embeddings (downloads the model on first use; CI uses a deterministic offline embedding instead).
+
+**Test suite (105 tests; 121 with `CIH_E2E_REAL_MODEL=1`):**
 | File | Tests | Coverage |
 |------|-------|----------|
 | `test_code_chunker.py` | 8 | AST parsing, function/class extraction, fallbacks |
 | `test_doc_chunker.py` | 4 | Markdown splitting, metadata, content preservation |
 | `test_incidents.py` | 6 | Incident parsing, field extraction, directory loading |
 | `test_metadata.py` | 5 | Language detection, file classification, imports |
-| `test_retrieval.py` | 7 | Query routing, category detection, score filtering |
+| `test_retrieval.py` | 9 | Query routing (matched collections only), category detection, score filtering |
 | `test_hybrid.py` | 9 | BM25 index, tokenizer, fusion key, RRF fusion |
 | `test_diversity.py` | 6 | MMR selection, near-duplicate dropping, edge cases |
 | `test_metrics.py` | 12 | Retrieval diversity, keyword recall, file coverage, groundedness, citation detection |
-| `test_generation.py` | 7 | Context formatting, prompts, LLM retry/error handling |
+| `test_generation.py` | 12 | Context formatting, prompts, LLM retry/error handling, transient vs permanent errors, Hugging Face router request/response |
 | `test_api.py` | 4 | FastAPI endpoints |
+| `test_vectorstore.py` | 14 | Cosine and legacy-L2 score conversion, collection name validation, safe repo names |
+| `test_e2e.py` | 16 | Ingest a sample repo + the 10 bundled incidents into a real temporary Chroma store, then every endpoint: citations, routing, repo filter, UTF-8, idempotent re-ingest, validation, LLM-down fallback |
 
 ---
 
@@ -311,7 +322,7 @@ PYTHONPATH=. pytest tests/ -v
 | Code Parsing | Python `ast` module (AST-based chunking) |
 | Vector Store | ChromaDB (3 collections, cosine similarity) |
 | Embeddings | sentence-transformers (`all-MiniLM-L6-v2`, 384-dim) |
-| LLM | Ollama (local) / HuggingFace Inference API |
+| LLM | Ollama (local) / Hugging Face Inference Providers |
 | API | FastAPI + Uvicorn |
 | Frontend | Streamlit (4 tabs) |
 | Testing | pytest |
@@ -369,7 +380,7 @@ code-intel-hub/
 │   ├── repos/                       # Cloned repos (gitignored)
 │   ├── docs/                        # Ingested docs (gitignored)
 │   └── vectorstore/                 # ChromaDB store (gitignored)
-├── tests/                           # 68 tests across 10 modules
+├── tests/                           # 105 tests across 12 modules
 ├── docker/                          # Dockerfile + docker-compose
 ├── docs/
 │   └── architecture.md              # Architecture details + mermaid diagrams
@@ -415,12 +426,13 @@ code-intel-hub/
 | `LLM_BACKEND` | `ollama` | LLM backend: `ollama` or `hf` |
 | `LLM_MODEL` | `gemma2:9b` | Ollama model name |
 | `OLLAMA_URL` | `http://localhost:11434` | Ollama API URL |
-| `HF_MODEL` | `mistralai/Mistral-7B-Instruct-v0.3` | HuggingFace model ID |
-| `HF_API_TOKEN` | _(empty)_ | HuggingFace API token |
-| `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Sentence-transformers model |
+| `HF_MODEL` | `mistralai/Mistral-7B-Instruct-v0.3` | Hugging Face chat model ID (append `:fastest`, `:cheapest` or `:<provider>` to pick a provider) |
+| `HF_API_TOKEN` | _(empty)_ | Hugging Face token, required when `LLM_BACKEND=hf` |
+| `HF_ROUTER_URL` | `https://router.huggingface.co/v1` | OpenAI-compatible Inference Providers base URL |
+| `EMBEDDING_MODEL` | `all-MiniLM-L6-v2` | Embedding model. The default uses Chroma's built-in ONNX copy (no torch); any other name loads through sentence-transformers. Rebuild the store after changing it |
 | `CHROMA_PATH` | `./data/vectorstore` | ChromaDB storage path |
 | `LLM_TIMEOUT` | `120` | LLM request timeout (seconds) |
-| `LLM_MAX_RETRIES` | `2` | Retries on transient LLM network errors |
+| `LLM_MAX_RETRIES` | `2` | Retries on connection errors, timeouts, 429 and 5xx (other 4xx fail at once) |
 | `MIN_RELEVANCE_SCORE` | `0.0` | Drop retrieved chunks below this score (0.0 = keep all) |
 | `HYBRID_SEARCH` | `true` | Fuse BM25 lexical + dense vector search with RRF |
 | `RRF_K` | `60` | Reciprocal Rank Fusion damping constant |
