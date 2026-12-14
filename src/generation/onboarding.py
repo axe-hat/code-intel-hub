@@ -1,5 +1,6 @@
 """Generate onboarding walkthroughs for new engineers."""
 
+import re
 from pathlib import Path
 from src.retrieval.retriever import retrieve
 from src.generation.llm import call_llm
@@ -24,12 +25,22 @@ Key file summaries:
 Onboarding Guide:"""
 
 
+_REPO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
+
+def is_safe_repo_name(repo_name: str) -> bool:
+    """A bare directory name: no path separators, no '.' / '..' traversal."""
+    return bool(_REPO_NAME.fullmatch(repo_name or "")) and ".." not in repo_name
+
+
 def generate_onboarding(repo_name: str) -> dict:
     """Generate an onboarding guide for a repository."""
+    if not is_safe_repo_name(repo_name):
+        raise ValueError(f"Invalid repo name: {repo_name!r}")
     repo_path = REPOS_DIR / repo_name
 
     # Get repo structure
-    if repo_path.exists():
+    if repo_path.is_dir():
         structure = _get_tree(repo_path)
     else:
         structure = f"(Repository '{repo_name}' not found locally)"
